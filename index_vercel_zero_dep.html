@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR Code — Single File (Vercel Ready)</title>
+<meta name="description" content="Single-file QR generator that deploys on Vercel. No build, no extra files. Uses a public QR image endpoint and supports logo overlay.">
+<style>
+  :root{--bg:#0b0f14;--panel:#101723;--line:#223044;--text:#e9f0ff;--muted:#9db3cb;--accent:#6ae4ff}
+  *{box-sizing:border-box} html,body{height:100%}
+  body{margin:0;background:linear-gradient(180deg,#0b0f14,#0e141d);color:var(--text);font:14px/1.5 system-ui,Segoe UI,Roboto,Helvetica,Arial;display:flex;align-items:center;justify-content:center;padding:20px}
+  .app{width:100%;max-width:980px;display:grid;grid-template-columns:380px 1fr;gap:18px}
+  @media (max-width:900px){.app{grid-template-columns:1fr}}
+  .card{background:linear-gradient(180deg,var(--panel),#0f1520);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+  h1{margin:0 0 6px;font-size:20px}
+  .row{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:center;margin:10px 0}
+  label{color:#b9c6d8}
+  input[type="text"],select{width:100%;background:#0f1520;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+  input[type="range"]{width:100%}
+  .muted{color:var(--muted);font-size:12px}
+  .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  button{background:#152131;color:var(--text);border:1px solid var(--line);padding:8px 12px;border-radius:10px;cursor:pointer}
+  button.primary{background:linear-gradient(180deg,#2a6cff,var(--accent));color:#0b0f14;border:none}
+  .stage{display:grid;place-items:center;min-height:420px;background:#0f1520;border:1px dashed #263247;border-radius:16px;padding:16px;position:relative}
+  .qrbox{position:relative;display:inline-grid;place-items:center}
+  .qrimg{max-width:100%;height:auto;display:block;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  .overlay{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+  .logoWrap{background:#fff;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);display:grid;place-items:center}
+  .logoImg{max-width:100%;max-height:100%;display:block}
+  .ok{color:#a1f0c5}
+</style>
+</head>
+<body>
+  <div class="app">
+    <section class="card">
+      <h1>QR Code (Single File)</h1>
+      <div class="muted">Upload this exact file as <b>index.html</b> to your GitHub repo root → Import to Vercel → Deploy. No build step.</div>
+      <div class="row"><label for="txt">Text / URL</label><input id="txt" type="text" placeholder="https://example.com or any text"></div>
+      <div class="row"><label for="size">Size (px)</label><input id="size" type="range" min="256" max="1024" step="64" value="512"></div>
+      <div class="row"><label for="margin">Margin</label><input id="margin" type="range" min="0" max="6" step="1" value="4"></div>
+      <div class="row"><label for="ecl">ECC Level</label>
+        <select id="ecl"><option value="L">L</option><option value="M">M</option><option value="Q">Q</option><option value="H" selected>H</option></select>
+      </div>
+      <div class="row"><label for="fg">Foreground</label><input id="fg" type="color" value="#0e3a63"></div>
+      <div class="row"><label for="bg">Background</label><input id="bg" type="color" value="#ffffff"></div>
+      <div class="row"><label for="logo">Logo</label><input id="logo" type="file" accept="image/*"></div>
+      <div class="row"><label for="logoPct">Logo size</label><input id="logoPct" type="range" min="8" max="40" value="20"></div>
+      <div class="row"><label for="pad">Logo pad</label><input id="pad" type="range" min="0" max="24" value="8"></div>
+      <div class="btns">
+        <button class="primary" id="gen">Generate</button>
+        <button id="open">Open QR Image</button>
+        <button id="demo">Demo</button>
+      </div>
+      <div class="muted" id="status">Ready.</div>
+    </section>
+
+    <section class="card">
+      <div class="stage">
+        <div class="qrbox" id="qrbox">
+          <img id="qrimg" class="qrimg" alt="QR" crossorigin="anonymous">
+          <div class="overlay" id="overlay" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="muted" id="meta">—</div>
+    </section>
+  </div>
+
+  <script>
+    const $ = (id)=>document.getElementById(id);
+    const el = {
+      txt: $('txt'), size:$('size'), margin:$('margin'), ecl:$('ecl'), fg:$('fg'), bg:$('bg'),
+      logo:$('logo'), logoPct:$('logoPct'), pad:$('pad'),
+      gen:$('gen'), open:$('open'), demo:$('demo'),
+      qrimg:$('qrimg'), overlay:$('overlay'),
+      meta:$('meta'), status:$('status')
+    };
+    let logoImg=null, logoRatio=1;
+
+    function hex(v){ return v.replace('#','').toUpperCase(); }
+    function buildQRUrl(text){
+      const size = parseInt(el.size.value,10);
+      const fg = hex(el.fg.value), bg = hex(el.bg.value);
+      const m = parseInt(el.margin.value,10);
+      const ecc = el.ecl.value;
+      const u = new URL('https://api.qrserver.com/v1/create-qr-code/');
+      u.searchParams.set('data', text);
+      u.searchParams.set('size', size+'x'+size);
+      u.searchParams.set('margin', m);
+      u.searchParams.set('ecc', ecc);
+      u.searchParams.set('color', fg);
+      u.searchParams.set('bgcolor', bg);
+      return u.href;
+    }
+    function setStatus(msg, ok=false){ el.status.innerHTML = ok ? '<span class="ok">'+msg+'</span>' : msg; }
+
+    function renderOverlay(){
+      el.overlay.innerHTML='';
+      if(!logoImg) return;
+      const boxW = el.qrimg.naturalWidth || parseInt(el.size.value,10);
+      const pct = parseInt(el.logoPct.value,10)/100;
+      const pad = parseInt(el.pad.value,10);
+      const w = Math.floor(boxW * pct);
+      const h = Math.floor(w * (logoRatio||1));
+      const wrap = document.createElement('div');
+      wrap.className='logoWrap';
+      wrap.style.width = (w + pad*2) + 'px';
+      wrap.style.height = (h + pad*2) + 'px';
+      const img = document.createElement('img');
+      img.className='logoImg';
+      img.src = logoImg.src;
+      img.alt = 'logo';
+      img.style.width = w + 'px';
+      img.style.height = h + 'px';
+      el.overlay.appendChild(wrap);
+      wrap.appendChild(img);
+    }
+
+    function generate(){
+      const text = (el.txt.value||'').trim();
+      if(!text){ alert('Enter text or a URL.'); return; }
+      el.meta.textContent = `Size: ${el.size.value} | ECC: ${el.ecl.value} | FG: ${el.fg.value.toUpperCase()} | BG: ${el.bg.value.toUpperCase()}`;
+      const url = buildQRUrl(text);
+      el.qrimg.crossOrigin = 'anonymous';
+      el.qrimg.onload = ()=>{ renderOverlay(); setStatus('QR image loaded.', true); };
+      el.qrimg.onerror = ()=>{ setStatus('Failed to load QR image. Try again.'); };
+      el.qrimg.src = url;
+    }
+
+    el.logo.addEventListener('change', (e)=>{
+      const f = e.target.files && e.target.files[0]; if(!f) return;
+      const url = URL.createObjectURL(f);
+      const img = new Image();
+      img.onload = ()=>{ logoImg = img; logoRatio = img.naturalHeight>0? (img.naturalHeight/img.naturalWidth):1; renderOverlay(); URL.revokeObjectURL(url); };
+      img.onerror = ()=>{ alert('Could not load image. Use PNG/JPG/SVG.'); URL.revokeObjectURL(url); };
+      img.src = url;
+    });
+    ['size','margin','ecl','fg','bg','logoPct','pad'].forEach(id=>{
+      const ref = el[id]; ref.addEventListener('input', ()=>{ if(el.qrimg.src) { generate(); } });
+    });
+
+    $('gen').addEventListener('click', generate);
+    $('demo').addEventListener('click', ()=>{
+      el.txt.value = 'https://example.com/?from=qr-single-file';
+      el.fg.value = '#0E3A63'; el.bg.value = '#FFFFFF'; el.ecl.value = 'H'; el.margin.value = 4; el.size.value = 512;
+      generate();
+    });
+    $('open').addEventListener('click', ()=>{
+      if(!el.qrimg.src){ alert('Generate a QR first.'); return; }
+      window.open(el.qrimg.src, '_blank');
+    });
+
+    // First paint: demo so users see it works
+    window.addEventListener('DOMContentLoaded', ()=>{ $('demo').click(); });
+  </script>
+</body>
+</html>
